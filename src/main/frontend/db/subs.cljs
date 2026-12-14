@@ -408,7 +408,15 @@
                           :resource-slot-keys resource-slot-keys))
     (reset! *in-flight {})
     (loader/reject-pending! error)
-    (run! (fn [listener] (listener)) listeners))
+    (run! (fn [listener] (listener)) listeners)
+    ;; Restart loads for mounted slots that have no usable snapshot:
+    ;; - nil: subscribed before graph-id was set, so start-load! no-oped
+    ;; - :error: load ran but failed (e.g. worker conn not yet registered
+    ;;   for the repo during a remote-graph switch)
+    (doseq [slot-key (keys @*listeners)
+            :when (let [status (get-in (store-slot @*store slot-key) [:snapshot :status])]
+                    (or (nil? status) (= :error status)))]
+      (start-load! slot-key)))
   nil)
 
 (defn- retry-mounted-errors!
